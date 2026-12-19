@@ -249,6 +249,7 @@
       hksv: e.hksv ?? config.hksv === true,
       encoder: video.encoder ?? '',
       maxBitrate: video.maxBitrate ?? '',
+      fullQuality: video.fullQuality ?? config.video?.fullQuality !== false,
       presets: extras.presets ?? 4,
       lullabies: extras.lullabies ?? 5,
       tiles: Object.fromEntries(TILES.map(([key]) => [key, extras[key] !== false])),
@@ -469,6 +470,9 @@
           <label>Max bitrate (kbps)
             <input type="number" name="maxBitrate" min="100" max="20000" step="100"
               placeholder="${esc(config.video?.maxBitrate ?? 2000)}" value="${esc(eff.maxBitrate)}" /></label>
+        </div>
+        <div class="toggles">
+          <label class="switch"><input type="checkbox" name="fullQuality" ${eff.fullQuality ? 'checked' : ''} />Full quality live view (1080p at max bitrate)</label>
         </div>
         <h3>Tiles in Apple Home</h3>
         <div class="row">
@@ -830,6 +834,8 @@
     if (form.encoder.value) video.encoder = form.encoder.value;
 
     if (bitrate !== undefined) video.maxBitrate = bitrate;
+
+    video.fullQuality = form.fullQuality.checked;
 
     await saveEntry(sn, {
       enabled: previous.enabled !== false,

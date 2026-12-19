@@ -5,9 +5,10 @@
 //  * Camera accessory: camera (RTP + mic + speaker + optional HKSV), CameraOperatingMode, and the
 //    event sensors Motion / Crying / Sound (MotionSensor, so Home notifications carry a snapshot and
 //    HKSV can trigger).
-//  * Companion "Controls" accessory (bridged): temperature, Too Hot / Too Cold, battery, pan/tilt,
-//    presets, lullabies, lullaby volume, detection switches, camera on/off. Set
-//    `companionAccessory: false` to put everything on the camera accessory.
+//  * Controls: temperature, Too Hot / Too Cold, battery, pan/tilt, presets, lullabies, lullaby
+//    volume, detection switches, camera on/off. They live on the camera accessory (so the Home app
+//    shows them under the live view) unless `companionAccessory: true` moves them to a separate
+//    bridged "Controls" accessory.
 
 import { setupCamera, setupOperatingMode } from './camera.js';
 import { PREFIX, RESOLUTIONS } from './constants.js';

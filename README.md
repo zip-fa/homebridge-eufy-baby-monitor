@@ -33,8 +33,10 @@ temperature alerts, lullaby volume and timer, status light, mic and speaker, and
 not yet confirmed on a real camera are marked "unverified". Changes are never queued: they are
 refused when Homebridge is not running or the camera is offline.
 
-HomeKit has no native pan/tilt or lullaby controls, so these appear as switches. In the camera's
-details view, the Home app shows them grouped with the camera.
+HomeKit has no native pan/tilt or lullaby controls, so these appear as switches. They sit on the
+camera accessory, so the Home app lists them under the live view when you open the camera. Turn on
+**Separate Controls Accessory** (`companionAccessory: true`) to move them to their own "Controls"
+accessory instead; that accessory can stay bridged when the camera is unbridged.
 
 ## Requirements
 

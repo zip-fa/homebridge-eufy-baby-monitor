@@ -252,6 +252,7 @@ function normalizeVideo(video) {
     vaapiDevice: video.vaapiDevice || '/dev/dri/renderD128',
     audio: AUDIO_MODES.has(video.audio) ? video.audio : 'auto',
     twoWayAudio: video.twoWayAudio !== false,
+    fullQuality: video.fullQuality !== false,
   };
 }
 
@@ -289,7 +290,7 @@ export function normalizeConfig(c = {}) {
     keepConnected: c.keepConnected !== false,
     push: c.push !== false,
     unbridgeCamera: c.unbridgeCamera === true,
-    companionAccessory: c.companionAccessory !== false,
+    companionAccessory: c.companionAccessory === true,
     debugFfmpeg: c.debugFfmpeg === true,
     video: normalizeVideo(c.video ?? {}),
     hksv: c.hksv === true,

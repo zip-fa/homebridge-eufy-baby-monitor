@@ -198,7 +198,14 @@ function vaapiArgs({ width, height, profile, level, gop, rate }) {
   ];
 }
 
-/** @param {H264Opts} o */
+/**
+ * libx264 for HomeKit live view. `zerolatency` turns on sliced threads, which cut every frame into
+ * one slice per thread; ffmpeg then packs the small slices into STAP-A packets and iOS throws the
+ * frames away (it keeps asking for a keyframe and never shows a picture). One slice per frame with
+ * two frame threads keeps latency to about one frame. `veryfast` (CABAC, 8x8 transform) gives much
+ * better quality per bit than `ultrafast` and still encodes 1080p15 well above real time.
+ * @param {H264Opts} o
+ */
 function libx264Args({ scale, profile, level, gop, rate }) {
   return [
     '-vf',
@@ -206,9 +213,11 @@ function libx264Args({ scale, profile, level, gop, rate }) {
     '-c:v',
     'libx264',
     '-preset',
-    'ultrafast',
+    'veryfast',
     '-tune',
     'zerolatency',
+    '-x264-params',
+    'sliced-threads=0:threads=2',
     '-profile:v',
     h264ProfileName(profile),
     '-level:v',

@@ -69,8 +69,8 @@
       "companionAccessory": {
         "title": "Separate Controls Accessory",
         "type": "boolean",
-        "default": true,
-        "description": "Put temperature, battery, pan/tilt, presets, lullabies and detection switches on a bridged 'Controls' accessory instead of inside the camera tile."
+        "default": false,
+        "description": "Off (default): temperature, battery, pan/tilt, presets, lullabies and detection switches sit on the camera, so the Home app lists them under the live view. On: they move to a separate bridged 'Controls' accessory."
       },
       "video": {
         "type": "object",
@@ -81,6 +81,12 @@
             "default": 2000,
             "minimum": 100,
             "maximum": 20000
+          },
+          "fullQuality": {
+            "title": "Full Quality Live View",
+            "type": "boolean",
+            "default": true,
+            "description": "Stream 1080p at the max bitrate instead of the smaller size and bitrate HomeKit asks for (often 720p at 300 kbps). Turn off on slow uplinks."
           },
           "encoder": {
             "title": "Video Encoder",
@@ -296,6 +302,10 @@
                   "type": "integer",
                   "minimum": 100,
                   "maximum": 20000
+                },
+                "fullQuality": {
+                  "title": "Full Quality Live View",
+                  "type": "boolean"
                 }
               }
             },
@@ -384,6 +394,7 @@
         "video.encoder",
         "video.vaapiDevice",
         "video.maxBitrate",
+        "video.fullQuality",
         "video.audio",
         "video.twoWayAudio",
         "hksv",

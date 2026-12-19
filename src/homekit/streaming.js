@@ -281,7 +281,7 @@ export class StreamingDelegate {
 
     this.sessions.set(request.sessionID, session);
 
-    const v = request.video;
+    const v = this._videoTarget(request.video);
     const { kbps, fps } = this._videoRate(v);
     const videoProc = this._spawnVideo(session, v, {
       sourceCodec: stream.codec ?? 'h265',
@@ -291,7 +291,7 @@ export class StreamingDelegate {
     const a = request.audio;
     const audioNegotiated = this._audioNegotiated(a);
 
-    this._logNegotiated(request, { fps, kbps, audioNegotiated });
+    this._logNegotiated(request, { v, fps, kbps, audioNegotiated });
     const audioProc = audioNegotiated ? this._spawnAudio(session, a) : null;
 
     this._feedLive(session, stream, videoProc, audioProc);
@@ -305,16 +305,31 @@ export class StreamingDelegate {
   }
 
   /** Debug summary of what HomeKit negotiated for this session. */
-  _logNegotiated(request, { fps, kbps, audioNegotiated }) {
-    const v = request.video;
+  _logNegotiated(request, { v, fps, kbps, audioNegotiated }) {
+    const r = request.video;
     const a = request.audio;
     const audio = audioNegotiated
       ? `${a.codec} ${a.sample_rate || 16} kHz ${a.max_bit_rate || 24} kbps (encoder ${this._audioEncoder(a)}, two-way ${this.config.video.twoWayAudio})`
       : `none (requested ${a?.codec ?? 'none'})`;
 
     this.log.debug(
-      `[${this.label}] stream ${request.sessionID} start: video H.264 ${v.width}x${v.height}@${fps} ${kbps} kbps (requested ${v.fps} fps / ${v.max_bit_rate} kbps, profile ${v.profile}, level ${v.level}, mtu ${v.mtu}, encoder ${this.config.video.encoder}); audio ${audio}`,
+      `[${this.label}] stream ${request.sessionID} start: video H.264 ${v.width}x${v.height}@${fps} ${kbps} kbps (requested ${r.width}x${r.height}@${r.fps} / ${r.max_bit_rate} kbps, profile ${r.profile}, level ${r.level}, mtu ${r.mtu}, encoder ${this.config.video.encoder}); audio ${audio}`,
     );
+  }
+
+  /**
+   * Full quality: send 1080p at the configured bitrate whatever the controller asked for (iOS
+   * decodes any H.264 size); otherwise honour HomeKit's negotiated size and bitrate.
+   */
+  _videoTarget(v) {
+    if (!this.config.video.fullQuality) return v;
+
+    return {
+      ...v,
+      width: 1920,
+      height: 1080,
+      max_bit_rate: this.config.video.maxBitrate,
+    };
   }
 
   _videoRate(v) {

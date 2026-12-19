@@ -31,6 +31,7 @@ import {
 import {
   AdtsSplitter,
   hasParamSets,
+  StreamingDelegate,
   withParamSets,
 } from '../src/homekit/streaming.js';
 
@@ -363,10 +364,45 @@ test('video args: HEVC stdin → libx264 SRTP with requested geometry/bitrate', 
   );
   assert.equal(a.at(-1), 'srtp://10.0.0.5:5000?rtcpport=5000&pkt_size=1378');
   assert.ok(a.includes('-an'));
+  assert.equal(at('-preset'), 'veryfast');
+  assert.match(
+    at('-x264-params'),
+    /sliced-threads=0/,
+    'iOS discards frames split into sliced-thread slices',
+  );
   assert.ok(
     !a[a.indexOf('-fflags') + 1].includes('nobuffer'),
     'nobuffer breaks the raw HEVC parser on a pipe',
   );
+});
+
+test('full quality live view overrides the negotiated size and bitrate', () => {
+  const request = {
+    width: 1280,
+    height: 720,
+    fps: 30,
+    max_bit_rate: 299,
+    pt: 99,
+  };
+  const delegate = (video) =>
+    new StreamingDelegate({
+      config: normalizeConfig({ email: 'x', password: 'y', video }),
+    });
+
+  const full = delegate({ maxBitrate: 3000 });
+  const target = full._videoTarget(request);
+
+  assert.equal(full.config.video.fullQuality, true, 'on by default');
+  assert.deepEqual(
+    [target.width, target.height, target.max_bit_rate, target.pt],
+    [1920, 1080, 3000, 99],
+  );
+  assert.deepEqual(full._videoRate(target), { kbps: 3000, fps: 15 });
+
+  const negotiated = delegate({ fullQuality: false });
+
+  assert.equal(negotiated._videoTarget(request), request);
+  assert.deepEqual(negotiated._videoRate(request), { kbps: 299, fps: 15 });
 });
 
 test('video args: encoder variants', () => {
@@ -964,7 +1000,6 @@ test('accessory: single-accessory mode and disabled extras', () => {
     device,
     camera,
     config: normalizeConfig({
-      companionAccessory: false,
       extras: { ptz: false, lullabies: 0, lullabyVolume: false },
     }),
     ffmpegPath: 'ffmpeg',
@@ -972,6 +1007,11 @@ test('accessory: single-accessory mode and disabled extras', () => {
   }).setup();
   const subs = camera.services.map((s) => s.subtype).filter(Boolean);
 
+  assert.equal(
+    b.config.companionAccessory,
+    false,
+    'single accessory by default',
+  );
   assert.ok(subs.includes('e21-temperature'));
   assert.ok(
     !subs.some((s) => s.startsWith('e21-ptz') || s.startsWith('e21-lullaby')),
