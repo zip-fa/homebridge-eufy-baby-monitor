@@ -1,0 +1,131 @@
+// Subset of Google's MCS (mtalk) and Android check-in protocol definitions, ported from Chromium's
+// google_apis/gcm/protocol/mcs.proto + checkin.proto and Android's checkin build proto.
+// Only the messages and fields the push module uses are declared; unknown fields are skipped.
+// Fields that are `required` upstream are `optional` here so a sparse server reply never throws.
+syntax = "proto2";
+
+package gcm;
+
+// ───────────────────────────── MCS ─────────────────────────────
+
+message HeartbeatPing {
+  optional int32 stream_id = 1;
+  optional int32 last_stream_id_received = 2;
+  optional int64 status = 3;
+}
+
+message HeartbeatAck {
+  optional int32 stream_id = 1;
+  optional int32 last_stream_id_received = 2;
+  optional int64 status = 3;
+}
+
+message ErrorInfo {
+  optional int32 code = 1;
+  optional string message = 2;
+  optional string type = 3;
+}
+
+message Setting {
+  optional string name = 1;
+  optional string value = 2;
+}
+
+message LoginRequest {
+  enum AuthService {
+    ANDROID_ID = 2;
+  }
+  optional string id = 1;
+  optional string domain = 2;
+  optional string user = 3;
+  optional string resource = 4;
+  optional string auth_token = 5;
+  optional string device_id = 6;
+  optional int64 last_rmq_id = 7;
+  repeated Setting setting = 8;
+  repeated string received_persistent_id = 10;
+  optional bool adaptive_heartbeat = 12;
+  optional bool use_rmq2 = 14;
+  optional int64 account_id = 15;
+  optional AuthService auth_service = 16;
+  optional int32 network_type = 17;
+  optional int64 status = 18;
+}
+
+message LoginResponse {
+  optional string id = 1;
+  optional string jid = 2;
+  optional ErrorInfo error = 3;
+  repeated Setting setting = 4;
+  optional int32 stream_id = 5;
+  optional int32 last_stream_id_received = 6;
+  optional int64 server_timestamp = 8;
+}
+
+message StreamErrorStanza {
+  optional string type = 1;
+  optional string text = 2;
+}
+
+message AppData {
+  optional string key = 1;
+  optional string value = 2;
+}
+
+message DataMessageStanza {
+  optional string id = 2;
+  optional string from = 3;
+  optional string to = 4;
+  optional string category = 5;
+  optional string token = 6;
+  repeated AppData app_data = 7;
+  optional bool from_trusted_server = 8;
+  optional string persistent_id = 9;
+  optional int32 stream_id = 10;
+  optional int32 last_stream_id_received = 11;
+  optional string reg_id = 13;
+  optional int64 device_user_id = 16;
+  optional int32 ttl = 17;
+  optional int64 sent = 18;
+  optional int32 queued = 19;
+  optional int64 status = 20;
+  optional bytes raw_data = 21;
+  optional bool immediate_ack = 24;
+}
+
+// ───────────────────────────── Android check-in ─────────────────────────────
+
+message AndroidBuildProto {
+  optional string fingerprint = 1;
+  optional string hardware = 2;
+  optional string brand = 3;
+  optional string radio = 4;
+  optional string bootloader = 5;
+  optional string client_id = 6;
+}
+
+message AndroidCheckinProto {
+  optional AndroidBuildProto build = 1;
+  optional int64 last_checkin_msec = 2;
+}
+
+message AndroidCheckinRequest {
+  optional int64 android_id = 2;
+  optional AndroidCheckinProto checkin = 4;
+  optional string locale = 6;
+  optional int64 logging_id = 7;
+  optional string time_zone = 12;
+  optional fixed64 security_token = 13;
+  optional int32 version = 14;
+  optional int32 fragment = 20;
+  optional int32 user_serial_number = 22;
+}
+
+message AndroidCheckinResponse {
+  optional bool stats_ok = 1;
+  optional int64 time_msec = 3;
+  optional string digest = 4;
+  optional fixed64 android_id = 7;
+  optional fixed64 security_token = 8;
+  optional string version_info = 11;
+}

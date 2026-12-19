@@ -1,0 +1,445 @@
+{
+  "pluginAlias": "EufyBabyMonitor",
+  "pluginType": "platform",
+  "singular": true,
+  "customUi": true,
+  "customUiPath": "./src/homebridge-ui",
+  "headerDisplay": "eufy Baby Monitor E21 (T8354): live video, two-way audio, pan/tilt, presets, lullabies, cry/sound/motion sensors and temperature. Requires **ffmpeg** on the Homebridge host. Use a dedicated eufy account shared from your main account if you also use the eufy app.",
+  "footerDisplay": "Sign in on the plugin's settings page; captcha and verification-code steps are completed there too. The **Settings** tab holds every option below.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Platform Name",
+        "type": "string",
+        "default": "Eufy Baby Monitor"
+      },
+      "email": {
+        "title": "eufy Account E-mail",
+        "type": "string",
+        "format": "email",
+        "description": "Set by the sign-in on the plugin's settings page."
+      },
+      "password": {
+        "title": "eufy Account Password",
+        "type": "string",
+        "x-schema-form": {
+          "type": "password"
+        },
+        "description": "Kept so the plugin can sign in again by itself when eufy ends the session."
+      },
+      "country": {
+        "title": "Account Country",
+        "type": "string",
+        "default": "US",
+        "description": "Two-letter country code the eufy account was registered in (e.g. US, GB, DE, UA).",
+        "pattern": "^[A-Za-z]{2}$"
+      },
+      "ffmpegPath": {
+        "title": "ffmpeg Path",
+        "type": "string",
+        "placeholder": "ffmpeg",
+        "description": "Leave empty to use ffmpeg from PATH."
+      },
+      "serials": {
+        "title": "Only these Serial Numbers",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Legacy allow-list, used when no per-camera settings exist. Empty = every E21 (T8354) on the account."
+      },
+      "keepConnected": {
+        "title": "Keep P2P Connection Open",
+        "type": "boolean",
+        "default": true,
+        "description": "Faster live view and real-time temperature/events. Required for the HKSV pre-buffer."
+      },
+      "push": {
+        "title": "Use Push Notifications for Events",
+        "type": "boolean",
+        "default": true
+      },
+      "unbridgeCamera": {
+        "title": "Publish Camera Unbridged",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose the camera as a separate HomeKit accessory (add it with the Homebridge setup code). Improves streaming performance."
+      },
+      "companionAccessory": {
+        "title": "Separate Controls Accessory",
+        "type": "boolean",
+        "default": true,
+        "description": "Put temperature, battery, pan/tilt, presets, lullabies and detection switches on a bridged 'Controls' accessory instead of inside the camera tile."
+      },
+      "video": {
+        "type": "object",
+        "properties": {
+          "maxBitrate": {
+            "title": "Max Video Bitrate (kbps)",
+            "type": "integer",
+            "default": 2000,
+            "minimum": 100,
+            "maximum": 20000
+          },
+          "encoder": {
+            "title": "Video Encoder",
+            "type": "string",
+            "default": "libx264",
+            "oneOf": [
+              {
+                "title": "libx264 (software, works everywhere)",
+                "enum": ["libx264"]
+              },
+              {
+                "title": "h264_videotoolbox (macOS hardware)",
+                "enum": ["h264_videotoolbox"]
+              },
+              {
+                "title": "h264_vaapi (Intel/AMD Linux hardware)",
+                "enum": ["h264_vaapi"]
+              },
+              {
+                "title": "copy (only for H.264 sources; E21 sends HEVC so this falls back to libx264)",
+                "enum": ["copy"]
+              }
+            ]
+          },
+          "vaapiDevice": {
+            "title": "VAAPI Device",
+            "type": "string",
+            "placeholder": "/dev/dri/renderD128",
+            "condition": {
+              "functionBody": "return model.video && model.video.encoder === 'h264_vaapi';"
+            }
+          },
+          "audio": {
+            "title": "Live Audio Codec",
+            "type": "string",
+            "default": "auto",
+            "oneOf": [
+              {
+                "title": "Auto (AAC-ELD if ffmpeg has libfdk_aac/aac_at, else Opus)",
+                "enum": ["auto"]
+              },
+              {
+                "title": "AAC-ELD",
+                "enum": ["aac-eld"]
+              },
+              {
+                "title": "Opus",
+                "enum": ["opus"]
+              },
+              {
+                "title": "No audio",
+                "enum": ["none"]
+              }
+            ]
+          },
+          "twoWayAudio": {
+            "title": "Two-Way Audio (talk to the nursery)",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "hksv": {
+        "title": "HomeKit Secure Video",
+        "type": "boolean",
+        "default": false,
+        "description": "Record clips to iCloud on motion (requires a home hub and an iCloud+ plan). CPU intensive."
+      },
+      "hksvTriggers": {
+        "title": "HKSV Recording Triggers",
+        "type": "array",
+        "uniqueItems": true,
+        "default": ["motion", "crying", "sound"],
+        "items": {
+          "type": "string",
+          "enum": ["motion", "crying", "sound"]
+        },
+        "description": "Events that trigger the camera's Motion sensor (which starts HKSV recording)."
+      },
+      "sensorResetSeconds": {
+        "title": "Sensor Reset (seconds)",
+        "type": "integer",
+        "default": 30,
+        "minimum": 5,
+        "maximum": 600
+      },
+      "extras": {
+        "type": "object",
+        "properties": {
+          "cryingSensor": {
+            "title": "Crying Sensor",
+            "type": "boolean",
+            "default": true
+          },
+          "soundSensor": {
+            "title": "Sound Sensor",
+            "type": "boolean",
+            "default": true
+          },
+          "temperature": {
+            "title": "Temperature Sensor",
+            "type": "boolean",
+            "default": true
+          },
+          "tempAlerts": {
+            "title": "Too Hot / Too Cold Sensors (camera's thresholds)",
+            "type": "boolean",
+            "default": true
+          },
+          "battery": {
+            "title": "Battery",
+            "type": "boolean",
+            "default": true
+          },
+          "cameraSwitch": {
+            "title": "Camera On/Off Switch (privacy)",
+            "type": "boolean",
+            "default": true
+          },
+          "ptz": {
+            "title": "Pan / Tilt Buttons",
+            "type": "boolean",
+            "default": true
+          },
+          "presets": {
+            "title": "Preset Position Switches (max)",
+            "type": "integer",
+            "default": 4,
+            "minimum": 0,
+            "maximum": 10
+          },
+          "lullabies": {
+            "title": "Lullaby Track Switches (max)",
+            "type": "integer",
+            "default": 5,
+            "minimum": 0,
+            "maximum": 10
+          },
+          "lullabyVolume": {
+            "title": "Lullaby Volume (light bulb)",
+            "type": "boolean",
+            "default": true
+          },
+          "detectionSwitches": {
+            "title": "Tracking / Auto Cruise / Detection Switches",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "debugFfmpeg": {
+        "title": "Verbose ffmpeg Logging",
+        "type": "boolean",
+        "default": false
+      },
+      "devices": {
+        "title": "Cameras",
+        "description": "Per-camera settings. Unset fields use the global options.",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "serial": {
+              "title": "Serial Number",
+              "type": "string",
+              "required": true
+            },
+            "enabled": {
+              "title": "Show in Apple Home",
+              "type": "boolean",
+              "default": true
+            },
+            "name": {
+              "title": "Display Name",
+              "type": "string",
+              "description": "Empty = the name from the eufy app."
+            },
+            "keepConnected": {
+              "title": "Keep P2P Connection Open",
+              "type": "boolean"
+            },
+            "hksv": {
+              "title": "HomeKit Secure Video",
+              "type": "boolean"
+            },
+            "video": {
+              "type": "object",
+              "properties": {
+                "encoder": {
+                  "title": "Video Encoder",
+                  "type": "string",
+                  "oneOf": [
+                    {
+                      "title": "libx264 (software, works everywhere)",
+                      "enum": ["libx264"]
+                    },
+                    {
+                      "title": "h264_videotoolbox (macOS hardware)",
+                      "enum": ["h264_videotoolbox"]
+                    },
+                    {
+                      "title": "h264_vaapi (Intel/AMD Linux hardware)",
+                      "enum": ["h264_vaapi"]
+                    },
+                    {
+                      "title": "copy (only for H.264 sources; E21 sends HEVC so this falls back to libx264)",
+                      "enum": ["copy"]
+                    }
+                  ]
+                },
+                "maxBitrate": {
+                  "title": "Max Video Bitrate (kbps)",
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 20000
+                }
+              }
+            },
+            "extras": {
+              "type": "object",
+              "properties": {
+                "cryingSensor": {
+                  "title": "Crying Sensor",
+                  "type": "boolean"
+                },
+                "soundSensor": {
+                  "title": "Sound Sensor",
+                  "type": "boolean"
+                },
+                "temperature": {
+                  "title": "Temperature Sensor",
+                  "type": "boolean"
+                },
+                "tempAlerts": {
+                  "title": "Too Hot / Too Cold Sensors (camera's thresholds)",
+                  "type": "boolean"
+                },
+                "battery": {
+                  "title": "Battery",
+                  "type": "boolean"
+                },
+                "cameraSwitch": {
+                  "title": "Camera On/Off Switch (privacy)",
+                  "type": "boolean"
+                },
+                "ptz": {
+                  "title": "Pan / Tilt Buttons",
+                  "type": "boolean"
+                },
+                "presets": {
+                  "title": "Preset Position Switches (max)",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "lullabies": {
+                  "title": "Lullaby Track Switches (max)",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "lullabyVolume": {
+                  "title": "Lullaby Volume (light bulb)",
+                  "type": "boolean"
+                },
+                "detectionSwitches": {
+                  "title": "Tracking / Auto Cruise / Detection Switches",
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "debug": {
+        "title": "Detailed Logging",
+        "type": "boolean",
+        "default": false,
+        "description": "Write the plugin's debug lines (cloud calls, P2P, push) to the Homebridge log at info level, without running Homebridge in debug mode."
+      },
+      "eventLog": {
+        "title": "Record Camera Events",
+        "type": "boolean",
+        "default": false,
+        "description": "Record every camera message, push and state change to eufy-baby-monitor/events-<last 4 of serial>.jsonl in the Homebridge storage folder (5 MB, one rotation). Serials and tokens are masked. Viewable on the plugin's settings page."
+      }
+    }
+  },
+  "layout": [
+    {
+      "type": "fieldset",
+      "title": "eufy Account",
+      "items": ["email", "password", "country"]
+    },
+    {
+      "type": "fieldset",
+      "title": "Video & Audio",
+      "expandable": true,
+      "items": [
+        "ffmpegPath",
+        "video.encoder",
+        "video.vaapiDevice",
+        "video.maxBitrate",
+        "video.audio",
+        "video.twoWayAudio",
+        "hksv",
+        {
+          "key": "hksvTriggers",
+          "condition": {
+            "functionBody": "return model.hksv === true;"
+          }
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "HomeKit Tiles",
+      "expandable": true,
+      "items": [
+        "companionAccessory",
+        "unbridgeCamera",
+        "extras.cryingSensor",
+        "extras.soundSensor",
+        "sensorResetSeconds",
+        "extras.temperature",
+        "extras.tempAlerts",
+        "extras.battery",
+        "extras.cameraSwitch",
+        "extras.ptz",
+        "extras.presets",
+        "extras.lullabies",
+        "extras.lullabyVolume",
+        "extras.detectionSwitches"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced",
+      "expandable": true,
+      "items": [
+        "keepConnected",
+        "push",
+        {
+          "key": "serials",
+          "type": "array",
+          "items": [
+            {
+              "key": "serials[]",
+              "placeholder": "T8354…"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Diagnostics",
+      "expandable": true,
+      "items": ["debug", "eventLog", "debugFfmpeg"]
+    }
+  ]
+}

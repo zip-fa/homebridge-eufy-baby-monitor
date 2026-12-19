@@ -1,0 +1,10 @@
+homebridge-eufy-baby-monitor
+Copyright 2026 the homebridge-eufy-baby-monitor authors
+
+Portions of the eufy cloud, P2P, media and push protocol code are ported from
+@mega-yfue/eufy-sdk (https://www.npmjs.com/package/@mega-yfue/eufy-sdk), licensed under
+the Apache License 2.0, and from @homebridge-plugins/homebridge-eufy, licensed under the
+Apache License 2.0.
+
+This project is not affiliated with, endorsed by, or sponsored by Anker Innovations or eufy.
+"eufy" is a trademark of its respective owner and is used here only to describe compatibility.

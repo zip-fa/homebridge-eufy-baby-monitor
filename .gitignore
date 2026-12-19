@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+*.log
+.eufy-*
+.secrets/
+captures/
+.app/
+.idea/
+review.md

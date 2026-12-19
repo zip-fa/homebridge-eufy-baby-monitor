@@ -1,0 +1,58 @@
+{
+  "name": "homebridge-eufy-baby-monitor",
+  "displayName": "Eufy Baby Monitor (E21)",
+  "version": "0.1.0",
+  "description": "Homebridge plugin for the eufy Baby Monitor E21 (T8354) with its own eufy protocol implementation (no eufy-sdk): live video, two-way audio, pan/tilt, presets, cry/sound/motion sensors, temperature, lullabies, privacy, night vision.",
+  "type": "module",
+  "main": "src/index.js",
+  "license": "Apache-2.0",
+  "author": "zip-fa",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zip-fa/homebridge-eufy-baby-monitor.git"
+  },
+  "homepage": "https://github.com/zip-fa/homebridge-eufy-baby-monitor#readme",
+  "bugs": {
+    "url": "https://github.com/zip-fa/homebridge-eufy-baby-monitor/issues"
+  },
+  "engines": {
+    "node": ">=20.10.0",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "eufy",
+    "baby monitor",
+    "E21",
+    "T8354",
+    "homekit",
+    "camera"
+  ],
+  "files": [
+    "src",
+    "config.schema.json",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "node --test test/",
+    "lint": "oxlint --type-aware",
+    "lint:fix": "oxlint --type-aware --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "@stylistic/eslint-plugin": "6.0.1",
+    "@types/node": "26.6.12",
+    "eslint-plugin-unicorn": "65.0.1",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "7.1.2"
+  },
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "2.3.1",
+    "protobufjs": "8.8.1"
+  }
+}

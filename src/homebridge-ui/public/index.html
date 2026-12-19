@@ -1,0 +1,1022 @@
+<link rel="stylesheet" href="style.css" />
+
+<div id="eu" hidden>
+  <header class="header">
+    <div class="logo" aria-hidden="true">
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      >
+        <rect x="4" y="3" width="16" height="14" rx="5" />
+        <circle cx="12" cy="10" r="3" />
+        <path d="M8 21h8M12 17v4" />
+      </svg>
+    </div>
+    <div>
+      <h1>eufy Baby Monitor</h1>
+      <p>Your E21 cameras in Apple Home</p>
+    </div>
+    <span class="badge" id="account-badge"><span class="dot"></span><span></span></span>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="cameras">Cameras</button>
+    <button class="tab" role="tab" data-tab="settings">Settings</button>
+    <button class="tab" role="tab" data-tab="account">Account</button>
+    <button class="tab" role="tab" data-tab="all">All options</button>
+  </nav>
+
+  <main id="view"></main>
+</div>
+
+<template id="t-sign-in">
+  <div class="card narrow">
+    <div class="card-body">
+      <h2>Sign in</h2>
+      <p class="hint">
+        With the eufy account your baby monitor is on. A second account the camera is shared with
+        works best if you also use the eufy app.
+      </p>
+      <form id="sign-in-form" autocomplete="on">
+        <label>
+          Email
+          <input type="email" name="email" autocomplete="username" required />
+        </label>
+        <div class="row">
+          <label>
+            Password
+            <input type="password" name="password" autocomplete="current-password" required />
+          </label>
+          <label>
+            Country
+            <input
+              type="text"
+              name="country"
+              placeholder="US"
+              maxlength="2"
+              pattern="[A-Za-z]{2}"
+              title="Two letters: the country the account was made in"
+              required
+            />
+          </label>
+        </div>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+      </form>
+    </div>
+  </div>
+</template>
+
+<template id="t-captcha">
+  <div class="card narrow">
+    <div class="card-body">
+      <h2>Type the characters</h2>
+      <p class="hint" data-hint>eufy wants to be sure a person is signing in.</p>
+      <form id="captcha-form">
+        <div class="captcha" data-image></div>
+        <label>
+          Characters
+          <input
+            class="code"
+            type="text"
+            name="answer"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="12"
+            required
+          />
+        </label>
+        <button class="btn btn-primary" type="submit">Continue</button>
+        <button class="btn btn-ghost" type="button" data-action="back">Start again</button>
+      </form>
+    </div>
+  </div>
+</template>
+
+<template id="t-code">
+  <div class="card narrow">
+    <div class="card-body">
+      <h2>Check your <span data-method>email</span></h2>
+      <p class="hint">
+        eufy sent a verification code to <strong data-email></strong>. It is needed once, to trust
+        this Homebridge.
+      </p>
+      <form id="code-form">
+        <label>
+          Code
+          <input
+            class="code"
+            type="text"
+            name="code"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="8"
+            required
+          />
+        </label>
+        <button class="btn btn-primary" type="submit">Verify</button>
+        <button class="btn btn-ghost" type="button" data-action="back">Start again</button>
+      </form>
+    </div>
+  </div>
+</template>
+
+<template id="t-empty">
+  <div class="card empty">
+    <svg
+      width="28"
+      height="28"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.75"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+    <h2>No cameras yet</h2>
+    <p class="hint">Restart Homebridge, or look them up on the eufy account now.</p>
+    <p style="margin-top: 14px">
+      <button class="btn btn-sm" data-action="refresh">Look up cameras</button>
+    </p>
+  </div>
+</template>
+
+<script type="module">
+  const PLATFORM = 'EufyBabyMonitor';
+  const EVENT_LINES = 200;
+  const ENCODERS = [
+    ['', 'Same as all cameras'],
+    ['libx264', 'libx264 (software)'],
+    ['h264_videotoolbox', 'h264_videotoolbox (macOS)'],
+    ['h264_vaapi', 'h264_vaapi (Intel/AMD Linux)'],
+    ['copy', 'copy'],
+  ];
+  /** Tiles a camera can show, as [key in extras, label] */
+  const TILES = [
+    ['cryingSensor', 'Crying sensor'],
+    ['soundSensor', 'Sound sensor'],
+    ['temperature', 'Temperature'],
+    ['tempAlerts', 'Too hot / too cold'],
+    ['battery', 'Battery'],
+    ['cameraSwitch', 'Camera on/off'],
+    ['ptz', 'Pan / tilt buttons'],
+    ['lullabyVolume', 'Lullaby volume'],
+    ['detectionSwitches', 'Tracking & detection switches'],
+  ];
+
+  const ICON_INFO =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
+
+  const root = document.getElementById('eu');
+  const view = document.getElementById('view');
+
+  /** The plugin's block in the Homebridge config */
+  let config = { platform: PLATFORM, name: 'Eufy Baby Monitor' };
+  let status = { signedIn: false, pending: null, devices: [], at: null };
+  let tab = 'cameras';
+  /** Serial of the camera whose settings are open, and whose events are shown */
+  let editing = null;
+  let eventsFor = null;
+  let events = null;
+
+  const esc = (text) =>
+    String(text ?? '').replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        })[c],
+    );
+
+  const html = (markup) => {
+    const template = document.createElement('template');
+
+    template.innerHTML = markup.trim();
+
+    return template.content;
+  };
+
+  const fromTemplate = (id) => document.getElementById(id).content.cloneNode(true);
+
+  const masked = (sn) => (sn && sn.length > 8 ? `${sn.slice(0, 5)}…${sn.slice(-4)}` : '••••');
+
+  const account = () => ({
+    email: config.email ?? '',
+    password: config.password ?? '',
+    country: config.country ?? 'US',
+  });
+
+  // ── Config ────────────────────────────────────────────────────────────
+
+  async function saveConfig(changes) {
+    config = { ...config, ...changes };
+
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === undefined) delete config[key];
+    }
+
+    await homebridge.updatePluginConfig([config]);
+    await homebridge.savePluginConfig();
+  }
+
+  const entryFor = (sn) => (config.devices ?? []).find((d) => d.serial === sn) ?? null;
+
+  async function saveEntry(sn, entry) {
+    const others = (config.devices ?? []).filter((d) => d.serial !== sn);
+
+    await saveConfig({ devices: [...others, { serial: sn, ...entry }] });
+  }
+
+  /** What a camera uses now: its own setting, else the global one, else the default */
+  function effective(sn) {
+    const e = entryFor(sn) ?? {};
+    const extras = { ...(config.extras ?? {}), ...(e.extras ?? {}) };
+    const video = e.video ?? {};
+
+    return {
+      enabled: e.enabled !== false,
+      name: e.name ?? '',
+      keepConnected: e.keepConnected ?? config.keepConnected !== false,
+      hksv: e.hksv ?? config.hksv === true,
+      encoder: video.encoder ?? '',
+      maxBitrate: video.maxBitrate ?? '',
+      presets: extras.presets ?? 4,
+      lullabies: extras.lullabies ?? 5,
+      tiles: Object.fromEntries(TILES.map(([key]) => [key, extras[key] !== false])),
+    };
+  }
+
+  // ── Rendering ─────────────────────────────────────────────────────────
+
+  function render() {
+    const [label, tone] = status.signedIn
+      ? ['Signed in', 'green']
+      : status.pending
+        ? ['Sign-in waiting', 'amber']
+        : ['Signed out', ''];
+    const badge = document.getElementById('account-badge');
+
+    badge.className = `badge ${tone}`;
+    badge.lastElementChild.textContent = label;
+    root.querySelector('.tabs').hidden = !status.signedIn;
+
+    if (!status.signedIn) tab = 'cameras';
+
+    root.querySelectorAll('.tab').forEach((button) => {
+      button.setAttribute('aria-selected', String(button.dataset.tab === tab));
+    });
+
+    if (tab === 'all') {
+      view.replaceChildren();
+      homebridge.showSchemaForm();
+
+      return;
+    }
+
+    homebridge.hideSchemaForm();
+    view.replaceChildren(currentView());
+    homebridge.fixScrollHeight?.();
+  }
+
+  function currentView() {
+    if (!status.signedIn) return signInView();
+
+    if (tab === 'account') return accountView();
+
+    if (tab === 'settings') return settingsView();
+
+    return camerasView();
+  }
+
+  function signInView() {
+    const pending = status.pending;
+
+    if (pending?.status === 'captcha') {
+      const node = fromTemplate('t-captcha');
+
+      const picture = document.createElement('img');
+
+      picture.alt = 'Captcha';
+      picture.src = pending.image;
+      node.querySelector('[data-image]').append(picture);
+
+      if (pending.retry) {
+        node.querySelector('[data-hint]').textContent = 'That was not quite right. Try this one.';
+      }
+
+      return node;
+    }
+
+    if (pending?.status === '2fa') {
+      const node = fromTemplate('t-code');
+
+      node.querySelector('[data-email]').textContent =
+        pending.method === 'sms' ? 'your phone' : (config.email ?? '');
+      node.querySelector('[data-method]').textContent =
+        pending.method === 'sms' ? 'phone' : 'email';
+
+      return node;
+    }
+
+    const node = fromTemplate('t-sign-in');
+    const form = node.querySelector('form');
+
+    form.email.value = config.email ?? '';
+    form.password.value = config.password ?? '';
+    form.country.value = config.country ?? '';
+
+    return node;
+  }
+
+  function accountView() {
+    return html(`
+      <div class="card narrow">
+        <div class="card-body">
+          <h2>Account</h2>
+          <p class="hint">Signed in to eufy as <strong>${esc(config.email)}</strong>,
+            region ${esc((config.country ?? 'US').toUpperCase())}.</p>
+        </div>
+        <div class="card-footer">
+          <span class="hint">Signing out forgets the sign-in, not your settings.</span>
+          <span class="spacer"></span>
+          <button class="btn btn-sm btn-danger" data-action="sign-out">Sign out</button>
+        </div>
+      </div>`);
+  }
+
+  function settingsView() {
+    return html(`
+      <form class="card" id="settings-form">
+        <div class="card-body">
+          <h2>All cameras</h2>
+          <p class="hint">Each camera can override these in its own settings.</p>
+          <div class="row" style="margin-top: 18px">
+            <label>ffmpeg path
+              <input type="text" name="ffmpegPath" placeholder="ffmpeg" value="${esc(config.ffmpegPath)}" /></label>
+            <label>Account country
+              <input type="text" name="country" maxlength="2" pattern="[A-Za-z]{2}" required
+                value="${esc((config.country ?? 'US').toUpperCase())}" /></label>
+          </div>
+          <h3>Diagnostics</h3>
+          <div class="grid" style="margin-top: 10px">
+            <label class="switch"><input type="checkbox" name="debug" ${config.debug ? 'checked' : ''} />
+              Detailed logging</label>
+            <p class="hint" style="margin-top: -8px">Writes cloud, P2P and push details to the Homebridge log
+              without running Homebridge in debug mode.</p>
+            <label class="switch"><input type="checkbox" name="eventLog" ${config.eventLog ? 'checked' : ''} />
+              Record camera events</label>
+            <p class="hint" style="margin-top: -8px">Keeps every camera message, push and state change in a file
+              (5 MB, serials and tokens masked), viewable on each camera.</p>
+          </div>
+        </div>
+        <div class="card-footer">
+          <span class="hint">Restart Homebridge to apply.</span>
+          <span class="spacer"></span>
+          <button class="btn btn-sm btn-primary" type="submit">Save</button>
+        </div>
+      </form>`);
+  }
+
+  function camerasView() {
+    if (!status.devices.length) return fromTemplate('t-empty');
+
+    const grid = html('<div class="grid"></div>');
+    const container = grid.firstElementChild;
+
+    container.append(
+      html(`<div class="callout">${ICON_INFO}<span>Changes here are saved to the plugin's config.
+        Restart Homebridge to apply them.</span></div>`),
+    );
+    status.devices.forEach((device) => container.append(cameraCard(device)));
+
+    return grid;
+  }
+
+  function cameraCard(device) {
+    const eff = effective(device.sn);
+    const state =
+      device.online === true
+        ? ['Online', 'green']
+        : device.online === false
+          ? ['Offline', 'red']
+          : ['Unknown', ''];
+    const name = eff.name || device.name || 'Baby Monitor';
+
+    return html(`
+      <article class="card ${eff.enabled ? '' : 'disabled-card'}" data-sn="${esc(device.sn)}">
+        <div class="card-body">
+          <div class="cam-head">
+            <div class="name">
+              <h2>${esc(name)}</h2>
+              <p class="hint">${esc(device.model || 'T8354')} · ${esc(masked(device.sn))}</p>
+            </div>
+            <div class="badges">
+              <span class="badge ${state[1]}"><span class="dot"></span>${state[0]}</span>
+              ${eff.hksv ? '<span class="badge">HKSV</span>' : ''}
+            </div>
+          </div>
+          <dl class="stats">
+            <div class="stat"><dt>Firmware</dt><dd>${esc(device.firmware ?? '—')}</dd></div>
+            <div class="stat"><dt>Connection</dt><dd>${eff.keepConnected ? 'Always on' : 'On demand'}</dd></div>
+            <div class="stat"><dt>Encoder</dt><dd>${esc(eff.encoder || config.video?.encoder || 'libx264')}</dd></div>
+          </dl>
+          ${editing === device.sn ? editorView(device, eff) : ''}
+          ${eventsFor === device.sn ? eventsView() : ''}
+          ${liveFor === device.sn ? liveView(device) : ''}
+        </div>
+        <div class="card-footer">
+          <label class="switch"><input type="checkbox" data-action="enabled" ${eff.enabled ? 'checked' : ''} />Show in Home</label>
+          <span class="spacer"></span>
+          ${device.hasEvents ? `<button class="btn btn-sm btn-ghost" data-action="events">${eventsFor === device.sn ? 'Hide events' : 'View recent events'}</button>` : ''}
+          <button class="btn btn-sm btn-ghost" data-action="live">${liveFor === device.sn ? 'Hide camera settings' : 'Camera settings'}</button>
+          <button class="btn btn-sm" data-action="edit">${editing === device.sn ? 'Close' : 'Settings'}</button>
+        </div>
+      </article>`);
+  }
+
+  function editorView(device, eff) {
+    const options = ENCODERS.map(
+      ([value, label]) =>
+        `<option value="${value}" ${value === eff.encoder ? 'selected' : ''}>${esc(label)}</option>`,
+    ).join('');
+    const tiles = TILES.map(
+      ([key, label]) =>
+        `<label class="switch"><input type="checkbox" name="tile-${key}" ${eff.tiles[key] ? 'checked' : ''} />${esc(label)}</label>`,
+    ).join('');
+
+    return `
+      <form class="camera-form" data-sn="${esc(device.sn)}">
+        <label>Display name
+          <input type="text" name="name" maxlength="64" placeholder="${esc(device.name || 'Name from the eufy app')}"
+            value="${esc(eff.name)}" /></label>
+        <h3>Connection &amp; recording</h3>
+        <div class="toggles">
+          <label class="switch"><input type="checkbox" name="keepConnected" ${eff.keepConnected ? 'checked' : ''} />Keep connected</label>
+          <label class="switch"><input type="checkbox" name="hksv" ${eff.hksv ? 'checked' : ''} />HomeKit Secure Video</label>
+        </div>
+        <h3>Video</h3>
+        <div class="row">
+          <label>Encoder<select name="encoder">${options}</select></label>
+          <label>Max bitrate (kbps)
+            <input type="number" name="maxBitrate" min="100" max="20000" step="100"
+              placeholder="${esc(config.video?.maxBitrate ?? 2000)}" value="${esc(eff.maxBitrate)}" /></label>
+        </div>
+        <h3>Tiles in Apple Home</h3>
+        <div class="row">
+          <label>Preset positions<input type="number" name="presets" min="0" max="10" value="${esc(eff.presets)}" /></label>
+          <label>Lullabies<input type="number" name="lullabies" min="0" max="10" value="${esc(eff.lullabies)}" /></label>
+        </div>
+        <div class="toggles">${tiles}</div>
+        <div><button class="btn btn-sm btn-primary" type="submit">Save camera</button></div>
+      </form>`;
+  }
+
+  function eventsView() {
+    if (!events) return '<pre class="events">Loading…</pre>';
+
+    if (!events.exists) return '<pre class="events">No events recorded yet.</pre>';
+
+    const text = events.lines.map((line) => JSON.stringify(line)).join('\n');
+
+    return `
+      <h3>Last ${events.lines.length} of ${events.total} events</h3>
+      <pre class="events">${esc(text)}</pre>
+      <p style="margin-top: 10px"><button class="btn btn-sm" data-action="download">Download</button></p>`;
+  }
+
+  // ── Camera settings (applied live by the running plugin) ─────────────
+
+  /** How long to wait for the plugin to answer a change, and how often to look */
+  const LIVE_WAIT_MS = 20000;
+  const LIVE_POLL_MS = 1000;
+  /** Examples shown in the empty JSON editors */
+  const JSON_EXAMPLES = {
+    schedule: '[{ "start": "20:00", "end": "07:00", "days": [0, 1, 2, 3, 4, 5, 6] }]',
+    rects: '[{ "x1": 0.1, "y1": 0.1, "x2": 0.4, "y2": 0.4 }]',
+    polygons: '[[{ "x": 0.1, "y": 0.1 }, { "x": 0.6, "y": 0.1 }, { "x": 0.3, "y": 0.6 }]]',
+  };
+  const JSON_HINTS = {
+    schedule:
+      'Time slots as JSON. Days: 0 = Sunday … 6 = Saturday. A slot that ends before it starts runs past midnight.',
+    rects:
+      'Rectangles as JSON, corners as fractions of the picture (0 = left/top, 1 = right/bottom).',
+    polygons: 'Polygons as JSON, 3 to 12 points each, as fractions of the picture.',
+  };
+
+  /** Serial whose camera settings are open, and the last answer for it */
+  let liveFor = null;
+  let live = null;
+
+  function liveView(device) {
+    if (!live) return '<h3>Camera settings</h3><p class="hint">Loading…</p>';
+
+    const blocked = !live.running
+      ? 'Homebridge is not running this plugin right now, so camera settings cannot be changed. Start Homebridge and reload.'
+      : live.keepConnected && !live.online
+        ? 'The camera is offline. Changes are not queued: try again when it is back.'
+        : '';
+    const sections = new Map();
+
+    for (const s of live.settings) {
+      if (!sections.has(s.section)) sections.set(s.section, []);
+      sections.get(s.section).push(s);
+    }
+
+    const body = [...sections]
+      .map(
+        ([name, list]) =>
+          `<h3>${esc(name)}</h3><div class="settings-list">${list.map((s) => settingRow(s, blocked)).join('')}</div>`,
+      )
+      .join('');
+
+    return `
+      <section class="live" data-live="${esc(device.sn)}">
+        <div class="live-head">
+          <h3>Camera settings</h3>
+          <button class="btn btn-sm btn-ghost" type="button" data-action="live-reload">Reload</button>
+        </div>
+        <p class="hint">Applied to the camera straight away. Settings marked "unverified" come from the eufy app's code and have not been tried on a real camera yet.</p>
+        ${blocked ? `<div class="callout live-blocked">${ICON_INFO}<span>${esc(blocked)}</span></div>` : ''}
+        ${body}
+      </section>`;
+  }
+
+  function settingRow(s, blocked) {
+    const wide = ['schedule', 'rects', 'polygons'].includes(s.type);
+    const hint = s.hint ?? (wide ? JSON_HINTS[s.type] : '');
+
+    return `
+      <div class="setting ${wide ? 'wide' : ''}" data-key="${esc(s.key)}" data-type="${esc(s.type)}">
+        <div class="setting-text">
+          <span class="setting-label">${esc(s.label)}</span>
+          ${s.liveVerified === false ? '<span class="badge amber" title="Not yet tried on a real camera">unverified</span>' : ''}
+          ${hint ? `<p class="hint">${esc(hint)}</p>` : ''}
+          ${s.warning ? `<p class="setting-warning">${esc(s.warning)}</p>` : ''}
+        </div>
+        <div class="setting-control">
+          ${settingControl(s, blocked ? 'disabled' : '')}
+          <span class="set-status" aria-live="polite"></span>
+        </div>
+      </div>`;
+  }
+
+  function settingControl(s, disabled) {
+    const attrs = `data-setting="${esc(s.key)}" aria-label="${esc(s.label)}" ${disabled}`;
+
+    switch (s.type) {
+      case 'toggle':
+        return `<label class="switch"><input type="checkbox" ${attrs} ${s.value ? 'checked' : ''} /></label>`;
+      case 'select': {
+        const options = (s.options ?? [])
+          .map(
+            (o) =>
+              `<option value="${esc(o.value)}" ${o.value === s.value ? 'selected' : ''}>${esc(o.label)}</option>`,
+          )
+          .join('');
+        const unknown = s.value === null ? '<option value="" selected disabled>—</option>' : '';
+
+        return `<select ${attrs}>${unknown}${options}</select>`;
+      }
+      case 'range': {
+        const value = s.value ?? s.min;
+
+        return `
+          <input type="range" min="${esc(s.min)}" max="${esc(s.max)}" step="${esc(s.step ?? 1)}" value="${esc(value)}" ${attrs} />
+          <output class="range-value">${s.value === null ? '—' : esc(s.value)}${s.unit ? ` ${esc(s.unit)}` : ''}</output>`;
+      }
+      case 'action':
+        return `<button class="btn btn-sm ${s.confirm ? 'btn-danger' : ''}" type="button" data-action="live-run" ${disabled}>Run</button>`;
+      default: {
+        const text = s.value === null ? '' : JSON.stringify(s.value, null, 1);
+
+        return `
+          <textarea rows="4" spellcheck="false" data-json="${esc(s.key)}" aria-label="${esc(s.label)}"
+            placeholder="${esc(JSON_EXAMPLES[s.type] ?? '')}" ${disabled}>${esc(text)}</textarea>
+          <button class="btn btn-sm" type="button" data-action="live-apply" ${disabled}>Apply</button>`;
+      }
+    }
+  }
+
+  async function loadLive(sn) {
+    live = await homebridge.request('/camera-settings', { serial: sn });
+  }
+
+  async function toggleLive(sn) {
+    if (liveFor === sn) {
+      liveFor = null;
+      render();
+
+      return;
+    }
+
+    liveFor = sn;
+    live = null;
+    render();
+    await loadLive(sn);
+    render();
+  }
+
+  /** Wait for the plugin's answer to one request, or null when none comes in time */
+  async function resultOf(sn, id) {
+    const until = Date.now() + LIVE_WAIT_MS;
+
+    while (Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, LIVE_POLL_MS));
+      const reply = await homebridge.request('/camera-settings', { serial: sn });
+      const result = reply.results?.[id];
+
+      if (result) {
+        if (liveFor === sn) live = reply;
+
+        return result;
+      }
+    }
+
+    return null;
+  }
+
+  function showStatus(row, state, text) {
+    const status = row.querySelector('.set-status');
+
+    status.dataset.state = state;
+    status.textContent = state === 'busy' ? '' : text;
+    status.title = text;
+  }
+
+  /** Send one change and show how it went next to the control */
+  async function applyLive(row, value) {
+    const sn = row.closest('[data-live]').dataset.live;
+    const key = row.dataset.key;
+
+    showStatus(row, 'busy', 'Sending…');
+
+    try {
+      const { id } = await homebridge.request('/camera-setting', { serial: sn, key, value });
+      const result = await resultOf(sn, id);
+
+      if (!result)
+        showStatus(row, 'error', 'No answer from Homebridge. Reload to see the current value.');
+      else if (result.ok) showStatus(row, 'ok', 'Done');
+      else showStatus(row, 'error', result.error || `The camera refused it (code ${result.code})`);
+    } catch (err) {
+      showStatus(row, 'error', err?.message ?? String(err));
+    }
+  }
+
+  /** The value a control holds now, in the form the plugin expects */
+  function controlValue(input, type) {
+    if (type === 'toggle') return input.checked;
+
+    return Number(input.value);
+  }
+
+  function onLiveChange(input) {
+    const row = input.closest('.setting');
+    const type = row.dataset.type;
+
+    if (type === 'range') {
+      const meta = live?.settings.find((s) => s.key === row.dataset.key);
+
+      row.querySelector('.range-value').textContent =
+        `${input.value}${meta?.unit ? ` ${meta.unit}` : ''}`;
+    }
+
+    void applyLive(row, controlValue(input, type));
+  }
+
+  function onLiveApply(button) {
+    const row = button.closest('.setting');
+    const text = row.querySelector('textarea').value.trim();
+    let value;
+
+    try {
+      value = text ? JSON.parse(text) : [];
+    } catch (err) {
+      showStatus(row, 'error', `Not valid JSON: ${err.message}`);
+
+      return;
+    }
+
+    void applyLive(row, value);
+  }
+
+  function onLiveRun(button) {
+    const row = button.closest('.setting');
+    const meta = live?.settings.find((s) => s.key === row.dataset.key);
+
+    if (meta?.confirm) {
+      if (
+        !confirmed(
+          button,
+          `Confirm ${meta.label.toLowerCase()}`,
+          meta.warning || 'This cannot be undone.',
+        )
+      )
+        return;
+
+      void applyLive(row, { confirm: true });
+
+      return;
+    }
+
+    void applyLive(row, true);
+  }
+
+  // ── Actions ───────────────────────────────────────────────────────────
+
+  async function refresh() {
+    status = await homebridge.request('/status', account());
+    render();
+  }
+
+  /**
+   * Whether a dangerous button was clicked a second time. The settings page
+   * runs in a sandboxed frame where confirm() is ignored, so the first click
+   * turns the button red and says under it what a second click does
+   */
+  function confirmed(button, label, warning) {
+    if (button.dataset.confirming) return true;
+
+    const text = button.textContent;
+    const hint = document.createElement('p');
+
+    hint.className = 'confirm-hint';
+    hint.textContent = `${warning} Click "${label}" to go ahead.`;
+    button.dataset.confirming = 'true';
+    button.textContent = label;
+    button.parentElement.append(hint);
+    setTimeout(() => {
+      delete button.dataset.confirming;
+      button.textContent = text;
+      hint.remove();
+    }, 6000);
+
+    return false;
+  }
+
+  /** Run an action behind the spinner, telling the user if it fails */
+  async function busy(action) {
+    homebridge.showSpinner();
+
+    try {
+      await action();
+    } catch (err) {
+      homebridge.toast.error(err?.message ?? String(err), 'eufy');
+    } finally {
+      homebridge.hideSpinner();
+    }
+  }
+
+  /** Act on what eufy answered to a sign-in step */
+  async function afterStep(reply) {
+    if (reply.status === 'ok') {
+      homebridge.toast.success(
+        'The plugin picks this up by itself, or restart Homebridge.',
+        'Signed in',
+      );
+      tab = 'cameras';
+      await refresh();
+
+      if (!status.devices.length) await lookUp();
+
+      return;
+    }
+
+    if (reply.status === '2fa') {
+      homebridge.toast.info('eufy sent you a verification code.', 'Check your inbox');
+    }
+
+    status = { ...status, signedIn: false, pending: reply };
+    render();
+  }
+
+  async function lookUp() {
+    const reply = await homebridge.request('/devices', {
+      ...account(),
+      refresh: true,
+    });
+
+    status = { ...status, devices: reply.devices, at: reply.at };
+    render();
+  }
+
+  function numberOrUndefined(value, min, max) {
+    if (value === '') return undefined;
+
+    const n = Number(value);
+
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : undefined;
+  }
+
+  async function saveCamera(form) {
+    const sn = form.dataset.sn;
+    const previous = entryFor(sn) ?? {};
+    const extras = Object.fromEntries(TILES.map(([key]) => [key, form[`tile-${key}`].checked]));
+
+    extras.presets = numberOrUndefined(form.presets.value, 0, 10) ?? 4;
+    extras.lullabies = numberOrUndefined(form.lullabies.value, 0, 10) ?? 5;
+    const video = {};
+    const bitrate = numberOrUndefined(form.maxBitrate.value, 100, 20000);
+
+    if (form.encoder.value) video.encoder = form.encoder.value;
+
+    if (bitrate !== undefined) video.maxBitrate = bitrate;
+
+    await saveEntry(sn, {
+      enabled: previous.enabled !== false,
+      name: form.name.value.trim(),
+      keepConnected: form.keepConnected.checked,
+      hksv: form.hksv.checked,
+      video,
+      extras,
+    });
+    editing = null;
+    homebridge.toast.success('Restart Homebridge to apply.', 'Camera saved');
+    render();
+  }
+
+  async function saveSettings(form) {
+    await saveConfig({
+      ffmpegPath: form.ffmpegPath.value.trim() || undefined,
+      country: form.country.value.trim().toUpperCase(),
+      debug: form.debug.checked,
+      eventLog: form.eventLog.checked,
+    });
+    homebridge.toast.success('Restart Homebridge to apply.', 'Saved');
+  }
+
+  async function showEvents(sn) {
+    if (eventsFor === sn) {
+      eventsFor = null;
+      render();
+
+      return;
+    }
+
+    eventsFor = sn;
+    events = null;
+    render();
+    events = await homebridge.request('/events', { serial: sn, lines: EVENT_LINES });
+    render();
+  }
+
+  function download() {
+    const text = events.lines.map((line) => JSON.stringify(line)).join('\n');
+    const link = document.createElement('a');
+
+    link.href = URL.createObjectURL(new Blob([`${text}\n`], { type: 'application/x-ndjson' }));
+    link.download = `eufy-events-${eventsFor.slice(-4)}.jsonl`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  const forms = {
+    'sign-in-form': async (form) => {
+      await saveConfig({
+        email: form.email.value.trim(),
+        password: form.password.value,
+        country: form.country.value.trim().toUpperCase(),
+      });
+      await afterStep(await homebridge.request('/sign-in', account()));
+    },
+    'captcha-form': async (form) => {
+      await afterStep(
+        await homebridge.request('/captcha', {
+          ...account(),
+          answer: form.answer.value.trim(),
+        }),
+      );
+    },
+    'code-form': async (form) => {
+      await afterStep(
+        await homebridge.request('/verify', {
+          ...account(),
+          code: form.code.value.trim(),
+        }),
+      );
+    },
+    'settings-form': saveSettings,
+  };
+
+  root.addEventListener('submit', (event) => {
+    event.preventDefault();
+
+    const form = event.target;
+    const handler = form.classList.contains('camera-form') ? saveCamera : forms[form.id];
+
+    if (handler) busy(() => handler(form));
+  });
+
+  root.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-tab], [data-action]');
+
+    if (!target || target.dataset.action === 'enabled') return;
+
+    if (target.dataset.tab) {
+      tab = target.dataset.tab;
+      render();
+
+      return;
+    }
+
+    const sn = target.closest('[data-sn]')?.dataset.sn;
+
+    switch (target.dataset.action) {
+      case 'edit':
+        editing = editing === sn ? null : sn;
+        render();
+        break;
+      case 'events':
+        busy(() => showEvents(sn));
+        break;
+      case 'download':
+        download();
+        break;
+      case 'live':
+        busy(() => toggleLive(sn));
+        break;
+      case 'live-reload':
+        busy(async () => {
+          await loadLive(target.closest('[data-live]').dataset.live);
+          render();
+        });
+        break;
+      case 'live-apply':
+        onLiveApply(target);
+        break;
+      case 'live-run':
+        onLiveRun(target);
+        break;
+      case 'refresh':
+        busy(lookUp);
+        break;
+      case 'sign-out':
+        if (
+          confirmed(target, 'Confirm sign out', 'The cameras stop working until you sign in again.')
+        ) {
+          busy(async () => {
+            await homebridge.request('/sign-out', account());
+            await saveConfig({ password: undefined });
+            await refresh();
+          });
+        }
+        break;
+      case 'back':
+        busy(async () => {
+          await homebridge.request('/sign-out', account());
+          await refresh();
+        });
+        break;
+    }
+  });
+
+  root.addEventListener('change', (event) => {
+    if (event.target.dataset.setting) {
+      onLiveChange(event.target);
+
+      return;
+    }
+
+    if (event.target.dataset.action !== 'enabled') return;
+
+    const sn = event.target.closest('[data-sn]').dataset.sn;
+    const enabled = event.target.checked;
+
+    busy(async () => {
+      await saveEntry(sn, { ...(entryFor(sn) ?? {}), enabled });
+      homebridge.toast.success('Restart Homebridge to apply.', 'Saved');
+      render();
+    });
+  });
+
+  // ── Start ─────────────────────────────────────────────────────────────
+
+  homebridge.addEventListener('ready', async () => {
+    await busy(async () => {
+      const [blocks, theme] = await Promise.all([
+        homebridge.getPluginConfig(),
+        homebridge.userCurrentLightingMode?.() ?? 'light',
+      ]);
+
+      config = blocks[0] ?? config;
+      config.platform ??= PLATFORM;
+      root.dataset.theme = theme;
+      root.hidden = false;
+      await refresh();
+    });
+  });
+
+  // Keep the page in step when the config is edited under All options
+  homebridge.addEventListener('configChanged', (event) => {
+    config = event.data?.[0] ?? config;
+  });
+</script>

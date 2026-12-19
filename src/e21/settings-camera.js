@@ -1,0 +1,287 @@
+// Pan & tilt, Video and Zones entries of the E21 settings table. See src/e21/settings.js.
+
+import { CMD } from './commands.js';
+import {
+  polygonsFromParam,
+  polygonsToWire,
+  rectsFromParam,
+  rectsToWire,
+  scheduleFromParam,
+  scheduleToWire,
+} from './settings-codec.js';
+import {
+  QUALITY,
+  bool,
+  entry,
+  int,
+  num,
+  on01,
+  opts,
+  qualityOf,
+} from './settings-defs.js';
+
+/** @type {import('./settings-defs.js').SettingEntry[]} */
+export const CAMERA_SETTINGS = [
+  // Pan & tilt
+  entry({
+    key: 'rotateSpeed',
+    label: 'Rotation speed',
+    section: 'Pan & tilt',
+    type: 'range',
+    min: 1,
+    max: 5,
+    step: 1,
+    hint: '1 = slowest, 5 = fastest',
+    read: { param: CMD.ROTATE_SPEED, parse: int('value') },
+    write: {
+      via: 'json',
+      cmd: CMD.ROTATE_SPEED,
+      // The camera expects the whole 8-field struct, not just {value}.
+      build: (v) => ({
+        enable: 0,
+        index: 0,
+        status: 0,
+        type: 0,
+        value: v,
+        voiceID: 0,
+        zonecount: 0,
+        ivalue: -1,
+      }),
+    },
+    state: { key: 'rotateSpeed', to: Number, from: Number },
+    confidence: 'bundle-only',
+    liveVerified: true,
+  }),
+  entry({
+    key: 'cruise',
+    label: 'Auto cruise',
+    section: 'Pan & tilt',
+    type: 'toggle',
+    read: { param: CMD.CRUISE, parse: bool('value') },
+    write: { via: 'json', cmd: CMD.CRUISE, build: on01('value') },
+    state: { key: 'cruise', to: Boolean, from: Boolean },
+    confidence: 'bundle-only',
+    liveVerified: true,
+  }),
+  entry({
+    key: 'cruiseSchedule',
+    label: 'Cruise schedule',
+    section: 'Pan & tilt',
+    type: 'schedule',
+    read: { param: 6037, parse: scheduleFromParam },
+    write: {
+      via: 'json',
+      cmd: 6037,
+      build: (v, ctx) => scheduleToWire(v, ctx.accountId),
+    },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'autoCalibration',
+    label: 'Auto-calibration',
+    section: 'Pan & tilt',
+    type: 'toggle',
+    read: { param: 6099, parse: bool('onoff') },
+    write: { via: 'json', cmd: 6099, build: on01('onoff') },
+    confidence: 'doc+bundle',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'defaultAngleIdle',
+    label: 'Return to default angle after',
+    section: 'Pan & tilt',
+    type: 'select',
+    options: opts([
+      [10, '10 seconds'],
+      [20, '20 seconds'],
+      [40, '40 seconds'],
+      [60, '1 minute'],
+      [120, '2 minutes'],
+      [300, '5 minutes'],
+    ]),
+    read: { param: 6094, parse: int('value') },
+    write: { via: 'json', cmd: 6094, build: num('value') },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'setDefaultAngle',
+    label: 'Use current position as default angle',
+    section: 'Pan & tilt',
+    type: 'action',
+    write: { via: 'json', cmd: 6092, build: () => ({ value: 0 }) },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'setPrivacyAngle',
+    label: 'Use current position as privacy angle',
+    section: 'Pan & tilt',
+    type: 'action',
+    write: { via: 'json', cmd: 6091, build: () => ({ value: 0 }) },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'ptzCalibrate',
+    label: 'Calibrate pan & tilt',
+    section: 'Pan & tilt',
+    type: 'action',
+    write: { via: 'json', cmd: 6017, build: () => ({}) },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'look360',
+    label: 'Turn 360° preview',
+    section: 'Pan & tilt',
+    type: 'action',
+    // `curise_type` is spelled this way on the wire.
+    write: { via: 'json', cmd: 6038, build: () => ({ curise_type: 10 }) },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+
+  // Video
+  entry({
+    key: 'nightVision',
+    label: 'Night vision',
+    section: 'Video',
+    type: 'toggle',
+    read: { param: CMD.NIGHT_VISION, parse: bool('night_sion') },
+    write: {
+      via: 'payload',
+      cmd: CMD.NIGHT_VISION,
+      build: (v) => ({ night_sion: v ? 1 : 0, channel: 0 }),
+    },
+    state: { key: 'nightVision', to: Boolean, from: Boolean },
+    confidence: 'bundle-only',
+    liveVerified: true,
+  }),
+  entry({
+    key: 'liveQuality',
+    label: 'Live view quality',
+    section: 'Video',
+    type: 'select',
+    options: QUALITY,
+    read: { param: 2730, parse: qualityOf },
+    write: {
+      via: 'payload',
+      cmd: 2730,
+      build: (v) => ({ quality: v, mode: 0, primary_view: 0, channel: 0 }),
+    },
+    confidence: 'doc+bundle',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'viewMode',
+    label: 'View mode',
+    section: 'Video',
+    type: 'select',
+    options: opts([
+      [0, 'Single view'],
+      [12, 'Dual view'],
+    ]),
+    read: { param: 6243, parse: int('video_type', ['value']) },
+    write: {
+      via: 'payload',
+      cmd: 6243,
+      build: (v) => ({ restore: 1, video_type: v }),
+    },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'watermark',
+    label: 'Watermark',
+    section: 'Video',
+    type: 'select',
+    options: opts([
+      [0, 'Off'],
+      [1, 'Timestamp'],
+      [2, 'Timestamp and logo'],
+    ]),
+    read: { param: 1214, parse: int('value') },
+    write: { via: 'param', cmd: 1214, build: num('value') },
+    confidence: 'doc+bundle',
+    liveVerified: true,
+  }),
+  entry({
+    key: 'flip',
+    label: 'Flip image 180°',
+    section: 'Video',
+    type: 'toggle',
+    warning:
+      'Flipping also re-orients pan & tilt: the lens points somewhere else afterwards.',
+    read: { param: CMD.FLIP, parse: bool('enable') },
+    write: { via: 'param', cmd: CMD.FLIP, build: on01('enable') },
+    state: { key: 'flip', to: Boolean, from: Boolean },
+    confidence: 'bundle-only',
+    liveVerified: true,
+  }),
+
+  // Zones
+  entry({
+    key: 'privacyZones',
+    label: 'Privacy zones',
+    section: 'Zones',
+    type: 'rects',
+    hint: 'Rectangles masked in the picture: [{"x1":0.1,"y1":0.1,"x2":0.4,"y2":0.5}], fractions of the frame.',
+    read: { param: 1295, parse: rectsFromParam },
+    write: {
+      via: 'payload',
+      cmd: 1295,
+      build: (v, ctx) => ({
+        account: ctx.accountId,
+        DetSensitivity: 500,
+        MoveDetStatus: 1,
+        Normalized: 1,
+        points: rectsToWire(v),
+      }),
+    },
+    confidence: 'bundle-only',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'privacyZonePtzLock',
+    label: 'Keep pan & tilt out of privacy zones',
+    section: 'Zones',
+    type: 'toggle',
+    read: { param: 6248, parse: bool('PrivacyZoneSwitch') },
+    write: { via: 'payload', cmd: 6248, build: on01('PrivacyZoneSwitch') },
+    confidence: 'doc+bundle',
+    liveVerified: false,
+  }),
+  entry({
+    key: 'activityZones',
+    label: 'Activity zones',
+    section: 'Zones',
+    type: 'polygons',
+    hint: 'Polygons where motion counts: [[{"x":0.1,"y":0.1},{"x":0.9,"y":0.1},{"x":0.5,"y":0.9}]], fractions of the frame.',
+    read: { param: 6042, parse: polygonsFromParam },
+    write: {
+      via: 'payload',
+      cmd: 6201,
+      // Shape from the catalogue; DetSensitivity / MoveDetStatus / the flat `points` list are not
+      // pinned down by it, hence `guessed`.
+      build: (v, ctx) => {
+        const polygens = polygonsToWire(v);
+
+        return {
+          activezone: {
+            account: ctx.accountId,
+            DetSensitivity: 500,
+            MoveDetStatus: 1,
+            Normalized: 1,
+            zonecount: polygens.length,
+            polygens,
+            points: polygens.flatMap((p) => p.points),
+          },
+        };
+      },
+    },
+    confidence: 'guessed',
+    liveVerified: false,
+  }),
+];
